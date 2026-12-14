@@ -64,6 +64,14 @@ function nextKey() {
 // ── Bright Data Web Unlocker ─────────────────────────────────────────────────
 const BD_HOST = "api.brightdata.com";
 const BD_PATH = "/request";
+// Bright Data's unlocker can take well over a minute on a heavy page. The fleet-web MCP waits 110 s and the
+// gateway 120 s, so the upstream request gets up to 100 s by default; a caller's own `timeout` (ms) is honoured
+// inside [5 s, 105 s].
+const DEFAULT_TIMEOUT_MS = Number(process.env.BD_TIMEOUT_MS) || 100000;
+function requestTimeout(opts) {
+  const t = Number(opts && opts.timeout);
+  return t > 0 ? Math.min(Math.max(t, 5000), 105000) : DEFAULT_TIMEOUT_MS;
+}
 
 /**
  * True for a per-account Bright Data failure (rate / quota / exhaustion /
@@ -128,7 +136,7 @@ function bdFetch(url, opts) {
             Authorization: `Bearer ${key}`,
             "Content-Length": Buffer.byteLength(body),
           },
-          timeout: 60000,
+          timeout: requestTimeout(opts),
         },
         (res) => {
           const chunks = [];
@@ -153,10 +161,14 @@ function bdFetch(url, opts) {
           });
         }
       );
-      req.on("timeout", () =>
-        req.destroy(new Error("BD request timed out"))
-      );
+      let timedOut = false;
+      req.on("timeout", () => {
+        timedOut = true;
+        req.destroy(new Error(`BD request timed out after ${requestTimeout(opts) / 1000} s`));
+      });
       req.on("error", (e) => {
+        // A slow page is not a key problem: trying the next key would only wait the whole timeout again.
+        if (timedOut) return reject(e);
         lastError = e;
         tryNext();
       });
