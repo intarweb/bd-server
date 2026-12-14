@@ -65,11 +65,13 @@ function nextKey() {
 const BD_HOST = "api.brightdata.com";
 const BD_PATH = "/request";
 // Bright Data's unlocker can take well over a minute on a heavy page. The fleet-web MCP waits 110 s and the
-// gateway 120 s, so the upstream request gets up to 100 s by default; a caller's own `timeout` (ms) is honoured
-// inside [5 s, 105 s].
+// gateway 120 s, so the upstream request gets up to 100 s by default. A caller's own `timeout` is honoured inside
+// [5 s, 105 s]: Firecrawl callers (Open WebUI) send milliseconds, while a model calling the MCP tool tends to mean
+// seconds, so a value under 1000 is read as seconds.
 const DEFAULT_TIMEOUT_MS = Number(process.env.BD_TIMEOUT_MS) || 100000;
 function requestTimeout(opts) {
-  const t = Number(opts && opts.timeout);
+  let t = Number(opts && opts.timeout);
+  if (t > 0 && t < 1000) t *= 1000;
   return t > 0 ? Math.min(Math.max(t, 5000), 105000) : DEFAULT_TIMEOUT_MS;
 }
 
